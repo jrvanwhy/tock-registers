@@ -5,6 +5,7 @@
 [workspace]
 members = [
     "expand_macros",
+    "to_map",
     "tests/multi_crate/child",
     "tests/multi_crate/parent",
 ]
