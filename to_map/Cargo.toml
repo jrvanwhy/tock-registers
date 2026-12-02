@@ -1,0 +1,17 @@
+# Licensed under the Apache License, Version 2.0 or the MIT License.
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# Copyright Tock Contributors 2026.
+
+[package]
+name = "to_map"
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+clap = { default-features = false, features = ["derive", "std"], version = "3.2.23" }
+proc-macro2 = { features = ["span-locations"], workspace = true }
+syn = { features = ["extra-traits", "full", "visit"], workspace = true }
