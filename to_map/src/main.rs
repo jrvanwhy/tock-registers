@@ -4,12 +4,14 @@
 
 mod apply_edits;
 mod change_macro;
+mod find_drivers;
 mod parse_macro;
 mod write_file;
 
 use apply_edits::{EditedLine, apply_edits};
 use change_macro::change_macro;
 use clap::Parser;
+use find_drivers::find_drivers;
 use proc_macro2::Span;
 use std::{fs::read_to_string, path::PathBuf};
 use syn::parse_file;
@@ -48,6 +50,10 @@ fn main() {
     let source = read_to_string(&cli.file).unwrap();
     let file = parse_file(&source).expect("parse failed");
     let invocations = parse_macro::find(&file);
+    let drivers = find_drivers(&file, &invocations);
+    if !invocations.is_empty() && drivers.is_empty() {
+        eprintln!("{}", cli.file.display());
+    }
     let mut edits = vec![];
     for invocation in invocations {
         edits.extend(change_macro(&invocation, &source));
