@@ -44,14 +44,12 @@ pub fn generate(env: Env, tock_registers: &Path, layout: &Layout, fields: &[Fiel
     let bus_comment = bus_doc_comment();
     let mut bus_bounds = TokenStream::new();
     let mut bus_offset_decls = TokenStream::new();
-    let buses = layout.bus.as_slice();
+    let buses = &layout.buses;
     // cumulative_sizes is empty if the current cumulative size is unknown (due to a padding field
     // with no specified size).
     let mut cumulative_sizes: Vec<_> = (0..buses.len()).map(|_| quote![0]).collect();
     let mut bus_offset_defs: Vec<_> = (0..buses.len()).map(|_| TokenStream::new()).collect();
-    let mut borrowed_bus_defs = TokenStream::new();
     let mut offset_tests = TokenStream::new();
-    let bus_default = layout.bus.generic_default();
     let real_comment = real_doc_comment();
     let new_comment = new_doc_comment();
     let mut interface_bounds = TokenStream::new();
@@ -93,33 +91,39 @@ pub fn generate(env: Env, tock_registers: &Path, layout: &Layout, fields: &[Fiel
         let element_type = &register.element_type;
         let mut interface_bound;
         let mut real;
-        let mut real_per_bus: Vec<_>;
+        let mut size_per_bus: Vec<_>;
         // If statement that handles differences between register definitions (which have
         // operations) and register references (which do not).
         if let Some(operations) = &register.operations {
             interface_bound =
                 quote![#tock_registers::Register<DataType = #element_type> #(+ #operations)*];
             let real_name = format_ident!("real_{name}");
-            real = quote![#real_name<B>];
-            real_per_bus = buses.iter().map(|b| quote![#real_name<#b>]).collect();
-            let bus_trait = quote![#tock_registers::DataTypeBus<#element_type>];
-            bus_bounds.extend(quote![+ #bus_trait]);
+            real = quote![#real_name<A>];
+            size_per_bus = buses
+                .iter()
+                .map(|b| {
+                    quote![<#b as #tock_registers::Bus
+                        <<#element_type as #tock_registers::DataType>::Value>>::PADDED_SIZE]
+                })
+                .collect();
+            bus_bounds.extend(
+                quote![#tock_registers::Bus<<#element_type as #tock_registers::DataType>::Value> +],
+            );
             real_structs.extend(register_definition(
                 tock_registers,
                 field_struct_doc_comment(name),
-                &bus_default,
                 &real_name,
                 register,
                 operations,
             ));
         } else {
             interface_bound = quote![#element_type::Interface];
-            real = quote![#element_type::Real<B>];
-            real_per_bus = buses
+            real = quote![#element_type::Real<A>];
+            size_per_bus = buses
                 .iter()
-                .map(|b| quote![#element_type::Real<#b>])
+                .map(|b| quote![<#b as #element_type::Bus>::SIZE])
                 .collect();
-            bus_bounds.extend(quote_spanned![element_type.span()=>+ #element_type::Bus]);
+            bus_bounds.extend(quote_spanned![element_type.span()=>#element_type::Bus +]);
         };
         interface_bounds.extend(quote![#real: #interface_bound,]);
         // match that handles the difference between scalar registers, non-nested array registers,
@@ -146,9 +150,9 @@ pub fn generate(env: Env, tock_registers: &Path, layout: &Layout, fields: &[Fiel
                 impl #tock_registers::array::Len for #len_type { const LEN: usize = #size; }
             });
             real = quote![#tock_registers::RealRegisterArray<#real, lengths::#len_type>];
-            for r in &mut real_per_bus {
-                *r = quote![#tock_registers::RealRegisterArray<#r, lengths::#len_type>];
-            }
+            size_per_bus
+                .iter_mut()
+                .for_each(|s| s.extend(quote![* #size]));
         }
         interface_fields.extend(quote! {
             type #name<'s>: #interface_bound where Self: 's;
@@ -167,8 +171,6 @@ pub fn generate(env: Env, tock_registers: &Path, layout: &Layout, fields: &[Fiel
                 for (bus_idx, offset) in offsets.iter().enumerate() {
                     bus_offset_defs[bus_idx].extend(quote![const #name_offset: usize = #offset;]);
                 }
-                borrowed_bus_defs
-                    .extend(quote![const #name_offset: usize = <B as Bus>::#name_offset;]);
                 quote![const #name_offset: usize;]
             }
             PerBusInt::Single(offset) => quote![const #name_offset: usize = #offset;],
@@ -183,9 +185,9 @@ pub fn generate(env: Env, tock_registers: &Path, layout: &Layout, fields: &[Fiel
                 &field.offsets,
             );
             cumulative_sizes.clear();
-            for (bus_idx, bus_real) in real_per_bus.into_iter().enumerate() {
+            for (bus_idx, bus_size) in size_per_bus.into_iter().enumerate() {
                 let offset = &field.offsets[bus_idx];
-                cumulative_sizes.push(quote![#offset + <#bus_real as #tock_registers::Span>::SIZE]);
+                cumulative_sizes.push(quote![#offset + #bus_size]);
             }
         }
         interface_impl_items.extend(quote! {
@@ -193,16 +195,16 @@ pub fn generate(env: Env, tock_registers: &Path, layout: &Layout, fields: &[Fiel
             fn #name(&self) -> Self::#name<'_> {
                 // Safety (see crate::new_doc_comment() for requirements):
                 // 1. When Self::new was called to construct `self`, the caller guaranteed that the
-                //    passed address points to registers on the bus of type B.
+                //    passed address points to registers on the bus A::Bus.
                 // 2. The definition of this register block is correct (guaranteed by the caller of
                 //    Self::new), which guarantees that a register corresponding to the #real type
-                //    exists at B::name_offset. This also guarantees that the byte_add does not
-                //    leave the register block.
+                //    exists at A::Bus::name_offset. This also guarantees that the byte_add does
+                //    not leave the register block.
                 // 3. The user of this struct is responsible for using the entire register block in
                 //    a way that avoids data races, which includes the responsibility to avoid data
                 //    races on individual fields of the register block.
                 unsafe {
-                    Self::#name::new(self.address.byte_add(<B as Bus>::#name_offset))
+                    Self::#name::new(self.address.byte_add(<A::Bus as Bus>::#name_offset))
                 }
             }
         });
@@ -218,7 +220,7 @@ pub fn generate(env: Env, tock_registers: &Path, layout: &Layout, fields: &[Fiel
                 Interface for T { #deref_impl_items }
             #lengths_comment pub mod lengths { #len_definitions }
             #bus_comment #[allow(clippy::trait_duplication_in_bounds)]
-            pub trait Bus: #tock_registers::Address #bus_bounds + sealed::Bus {
+            pub trait Bus: #bus_bounds sealed::Bus {
                 const SIZE: usize;
                 #bus_offset_decls
             }
@@ -229,35 +231,30 @@ pub fn generate(env: Env, tock_registers: &Path, layout: &Layout, fields: &[Fiel
                 }
                 impl sealed::Bus for #buses {}
             )*
-            impl<B: Bus> Bus for #tock_registers::BorrowedBus<'_, B> {
-                const SIZE: usize = <B as Bus>::SIZE;
-                #borrowed_bus_defs
-            }
-            impl<B: Bus> sealed::Bus for #tock_registers::BorrowedBus<'_, B> {}
             const _: () = { #offset_tests };
             mod sealed { pub trait Bus {} }
-            #real_comment #[derive(Clone)] pub struct Real<B: Bus #bus_default> {
-                address: B,
+            #real_comment #[derive(Clone)] pub struct Real<A: #tock_registers::Address<Bus: Bus>> {
+                address: A,
                 _phantom: #tock_registers::internal::RealPhantom,
             }
-            impl<B: Bus> Real<B> {
-                #new_comment pub const unsafe fn new(address: B) -> Self {
+            impl<A: #tock_registers::Address<Bus: Bus>> Real<A> {
+                #new_comment pub const unsafe fn new(address: A) -> Self {
                     Self { address, _phantom: #tock_registers::internal::RealPhantom::new() }
                 }
             }
-            impl<B: Bus> #tock_registers::internal::core::marker::Copy for Real<B> {}
-            impl<B: Bus> Interface for Real<B> where #interface_bounds {
-                #interface_impl_items
-            }
+            impl<A: #tock_registers::Address<Bus: Bus>>
+                #tock_registers::internal::core::marker::Copy for Real<A> {}
+            impl<A: #tock_registers::Address<Bus: Bus>> Interface for Real<A>
+                where #interface_bounds { #interface_impl_items }
             // Safety: Our size calculation for Bus::SIZE is correct. Bus is sealed, so there can
             // be no other implementations of Bus.
-            unsafe impl<B: Bus> #tock_registers::Span for Real<B> {
-                type Address = B;
-                const SIZE: usize = <B as Bus>::SIZE;
-                unsafe fn with_addr(address: B) -> Self {
+            unsafe impl<A: #tock_registers::Address<Bus: Bus>> #tock_registers::Span for Real<A> {
+                type Address = A;
+                const SIZE: usize = <A::Bus as Bus>::SIZE;
+                unsafe fn with_addr(address: A) -> Self {
                     Self { address, _phantom: #tock_registers::internal::RealPhantom::new() }
                 }
-                type Borrowed<'b> = Real<#tock_registers::BorrowedBus<'b, B>>;
+                type Borrowed<'a> = Real<#tock_registers::BorrowedAddress<'a, A>>;
             }
             #real_structs
         }

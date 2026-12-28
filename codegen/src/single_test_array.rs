@@ -33,43 +33,47 @@ fn flat_array_definition_example() {
             // For flat arrays, Len does not need to be generic.
             pub enum Len {}
             impl ::tock_registers::array::Len for Len { const LEN: usize = 2; }
-            #bus_comment pub trait Bus: ::tock_registers::DataTypeBus<u8> + sealed::Bus {}
+            #bus_comment pub trait Bus: ::tock_registers::Bus<<u8 as ::tock_registers::DataType>
+                ::Value> + sealed::Bus { const SIZE: usize = Self::PADDED_SIZE * 2; }
             impl Bus for Mmio32 {}
             impl Bus for Mmio64 {}
             impl sealed::Bus for Mmio32 {}
             impl sealed::Bus for Mmio64 {}
-            impl<B: Bus> Bus for ::tock_registers::BorrowedBus<'_, B> {}
-            impl<B: Bus> sealed::Bus for ::tock_registers::BorrowedBus<'_, B> {}
             mod sealed { pub trait Bus {} }
-            #struct_comment #[derive(Clone)] pub struct Element<B: Bus> {
-                address: B,
+            #struct_comment #[derive(Clone)]
+            pub struct Element<A: ::tock_registers::Address<Bus: Bus>> {
+                address: A,
                 _phantom: ::tock_registers::internal::RealPhantom,
             }
-            impl<B: Bus> Element<B> {
-                #new_comment pub const unsafe fn new(address: B) -> Self {
+            impl<A: ::tock_registers::Address<Bus: Bus>> Element<A> {
+                #new_comment pub const unsafe fn new(address: A) -> Self {
                     Self { address, _phantom: ::tock_registers::internal::RealPhantom::new() }
                 }
             }
-            impl<B: Bus> ::tock_registers::internal::core::marker::Copy for Element<B> {}
-            unsafe impl<B: Bus> ::tock_registers::Span for Element<B> {
-                type Address = B;
-                const SIZE: usize = <B as ::tock_registers::DataTypeBus<u8>>::PADDED_SIZE;
-                unsafe fn with_addr(address: B) -> Self {
+            impl<A: ::tock_registers::Address<Bus: Bus>>
+                ::tock_registers::internal::core::marker::Copy for Element<A> {}
+            unsafe impl<A: ::tock_registers::Address<Bus: Bus>> ::tock_registers::Span
+                for Element<A> {
+                type Address = A;
+                const SIZE: usize = <A::Bus as
+                    ::tock_registers::Bus<<u8 as ::tock_registers::DataType>::Value>>::PADDED_SIZE;
+                unsafe fn with_addr(address: A) -> Self {
                     Self { address, _phantom: ::tock_registers::internal::RealPhantom::new() }
                 }
-                type Borrowed<'b> = Element<::tock_registers::BorrowedBus<'b, B>>;
+                type Borrowed<'a> = Element<::tock_registers::BorrowedAddress<'a, A>>;
             }
-            impl<B: Bus> ::tock_registers::Register for Element<B> { type DataType = u8; }
+            impl<A: ::tock_registers::Address<Bus: Bus>> ::tock_registers::Register for Element<A>
+                { type DataType = u8; }
             Read!(real_impl, Element, u8,,);
             Write!(real_impl, Element, u8,,);
             #real_alias_comment
-            pub type Real<B> = ::tock_registers::RealRegisterArray<Element<B>, Len>;
-            impl<B: Bus> Interface for Real<B> where
+            pub type Real<A> = ::tock_registers::RealRegisterArray<Element<A>, Len>;
+            impl<A: ::tock_registers::Address<Bus: Bus>> Interface for Real<A> where
                 // Rust DOES understand that RealRegisterArray<> implements RegisterArray<>, so we
                 // don't need to fully copy Interface's bounds list here. However, we do need to
                 // copy the bounds on the innermost element type, for the same reasons as for
                 // scalar registers.
-                Element<B>: ::tock_registers::Register<DataType = u8> + Read + Write {}
+                Element<A>: ::tock_registers::Register<DataType = u8> + Read + Write {}
         }
     };
     assert_tokens_eq(register_map(input, ProcMacro).unwrap(), expected);
@@ -104,39 +108,43 @@ fn nested_array_definition_example() {
             pub enum Len<const N: usize> {}
             impl ::tock_registers::array::Len for Len<0usize> { const LEN: usize = 2; }
             impl ::tock_registers::array::Len for Len<1usize> { const LEN: usize = 3; }
-            #bus_comment pub trait Bus: ::tock_registers::DataTypeBus<u8> + sealed::Bus {}
+            #bus_comment pub trait Bus: ::tock_registers::Bus<<u8 as ::tock_registers::DataType>
+                ::Value> + sealed::Bus { const SIZE: usize = Self::PADDED_SIZE * 2 * 3; }
             impl Bus for Mmio32 {}
             impl Bus for Mmio64 {}
             impl sealed::Bus for Mmio32 {}
             impl sealed::Bus for Mmio64 {}
-            impl<B: Bus> Bus for ::tock_registers::BorrowedBus<'_, B> {}
-            impl<B: Bus> sealed::Bus for ::tock_registers::BorrowedBus<'_, B> {}
             mod sealed { pub trait Bus {} }
-            #struct_comment #[derive(Clone)] pub struct Element<B: Bus> {
-                address: B,
+            #struct_comment #[derive(Clone)]
+            pub struct Element<A: ::tock_registers::Address<Bus: Bus>> {
+                address: A,
                 _phantom: ::tock_registers::internal::RealPhantom,
             }
-            impl<B: Bus> Element<B> {
-                #new_comment pub const unsafe fn new(address: B) -> Self {
+            impl<A: ::tock_registers::Address<Bus: Bus>> Element<A> {
+                #new_comment pub const unsafe fn new(address: A) -> Self {
                     Self { address, _phantom: ::tock_registers::internal::RealPhantom::new() }
                 }
             }
-            impl<B: Bus> ::tock_registers::internal::core::marker::Copy for Element<B> {}
-            unsafe impl<B: Bus> ::tock_registers::Span for Element<B> {
-                type Address = B;
-                const SIZE: usize = <B as ::tock_registers::DataTypeBus<u8>>::PADDED_SIZE;
-                unsafe fn with_addr(address: B) -> Self {
+            impl<A: ::tock_registers::Address<Bus: Bus>>
+                ::tock_registers::internal::core::marker::Copy for Element<A> {}
+            unsafe impl<A: ::tock_registers::Address<Bus: Bus>> ::tock_registers::Span
+                for Element<A> {
+                type Address = A;
+                const SIZE: usize = <A::Bus as
+                    ::tock_registers::Bus<<u8 as ::tock_registers::DataType>::Value>>::PADDED_SIZE;
+                unsafe fn with_addr(address: A) -> Self {
                     Self { address, _phantom: ::tock_registers::internal::RealPhantom::new() }
                 }
-                type Borrowed<'b> = Element<::tock_registers::BorrowedBus<'b, B>>;
+                type Borrowed<'a> = Element<::tock_registers::BorrowedAddress<'a, A>>;
             }
-            impl<B: Bus> ::tock_registers::Register for Element<B> { type DataType = u8; }
+            impl<A: ::tock_registers::Address<Bus: Bus>> ::tock_registers::Register for Element<A>
+                { type DataType = u8; }
             Read!(real_impl, Element, u8,,);
             Write!(real_impl, Element, u8,,);
-            #real_alias_comment pub type Real<B> = ::tock_registers::RealRegisterArray<
-                ::tock_registers::RealRegisterArray<Element<B>, Len<0usize> >, Len<1usize> >;
-            impl<B: Bus> Interface for Real<B> where
-                Element<B>: ::tock_registers::Register<DataType = u8> + Read + Write {}
+            #real_alias_comment pub type Real<A> = ::tock_registers::RealRegisterArray<
+                ::tock_registers::RealRegisterArray<Element<A>, Len<0usize> >, Len<1usize> >;
+            impl<A: ::tock_registers::Address<Bus: Bus>> Interface for Real<A> where
+                Element<A>: ::tock_registers::Register<DataType = u8> + Read + Write {}
         }
     };
     assert_tokens_eq(register_map(input, ProcMacro).unwrap(), expected);
@@ -161,17 +169,17 @@ fn flat_array_reference_example() {
                 ::tock_registers::RegisterArray<Len, Element: status::Interface> {}
             pub enum Len {}
             impl ::tock_registers::array::Len for Len { const LEN: usize = 2; }
-            #bus_comment pub trait Bus: status::Bus + sealed::Bus {}
+            #bus_comment pub trait Bus: status::Bus + sealed::Bus
+                { const SIZE: usize = <Self as status::Bus>::SIZE * 2; }
             impl Bus for Mmio32 {}
             impl Bus for Mmio64 {}
             impl sealed::Bus for Mmio32 {}
             impl sealed::Bus for Mmio64 {}
-            impl<B: Bus> Bus for ::tock_registers::BorrowedBus<'_, B> {}
-            impl<B: Bus> sealed::Bus for ::tock_registers::BorrowedBus<'_, B> {}
             mod sealed { pub trait Bus {} }
             #real_alias_comment
-            pub type Real<B> = ::tock_registers::RealRegisterArray<status::Real<B>, Len>;
-            impl<B: Bus> Interface for Real<B> where status::Real<B>: status::Interface {}
+            pub type Real<A> = ::tock_registers::RealRegisterArray<status::Real<A>, Len>;
+            impl<A: ::tock_registers::Address<Bus: Bus>> Interface for Real<A>
+                where status::Real<A>: status::Interface {}
         }
     };
     assert_tokens_eq(register_map(input, ProcMacro).unwrap(), expected);
@@ -198,17 +206,17 @@ fn nested_array_reference_example() {
             pub enum Len<const N: usize> {}
             impl ::tock_registers::array::Len for Len<0usize> { const LEN: usize = 2; }
             impl ::tock_registers::array::Len for Len<1usize> { const LEN: usize = 3; }
-            #bus_comment pub trait Bus: status::Bus + sealed::Bus {}
+            #bus_comment pub trait Bus: status::Bus + sealed::Bus
+                { const SIZE: usize = <Self as status::Bus>::SIZE * 2 * 3; }
             impl Bus for Mmio32 {}
             impl Bus for Mmio64 {}
             impl sealed::Bus for Mmio32 {}
             impl sealed::Bus for Mmio64 {}
-            impl<B: Bus> Bus for ::tock_registers::BorrowedBus<'_, B> {}
-            impl<B: Bus> sealed::Bus for ::tock_registers::BorrowedBus<'_, B> {}
             mod sealed { pub trait Bus {} }
-            #real_alias_comment pub type Real<B> = ::tock_registers::RealRegisterArray<
-                ::tock_registers::RealRegisterArray<status::Real<B>, Len<0usize> >, Len<1usize> >;
-            impl<B: Bus> Interface for Real<B> where status::Real<B>: status::Interface {}
+            #real_alias_comment pub type Real<A> = ::tock_registers::RealRegisterArray<
+                ::tock_registers::RealRegisterArray<status::Real<A>, Len<0usize> >, Len<1usize> >;
+            impl<A: ::tock_registers::Address<Bus: Bus>> Interface for Real<A>
+                where status::Real<A>: status::Interface {}
         }
     };
     assert_tokens_eq(register_map(input, ProcMacro).unwrap(), expected);
